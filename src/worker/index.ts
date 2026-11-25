@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { getCookie } from "hono/cookie";
 import type { Env, EstimateRowWithUser, EstimateWithUser } from "./types";
-import { normalize, probAt, MIN_YEAR, MAX_YEAR, type DistPoint } from "../shared/distribution";
+import { curveError, sortByYear, probAt, MIN_YEAR, MAX_YEAR, type DistPoint } from "../shared/distribution";
 import { authRouter } from "./auth";
 import { verifyJWT } from "./jwt";
 
@@ -161,7 +161,9 @@ app.post("/api/estimates", async (c) => {
         );
       }
     }
-    normalizedCurve = normalize(curve);
+    normalizedCurve = sortByYear(curve);
+    const err = curveError(normalizedCurve);
+    if (err) return c.json({ error: err }, 400);
   }
 
   // Validate pdoom_given_agi

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { QUESTIONS, type QuestionKey, type Estimate } from "../types";
 import DistributionEditor, { type DistPoint } from "./DistributionEditor";
+import { curveError } from "../../shared/distribution";
 
 interface Props {
   onSubmitted: () => void;
@@ -37,6 +38,7 @@ export default function EstimateForm({ onSubmitted, previous }: Props) {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (curveError(curve)) return; // shown inline by the editor; button is disabled
     setLoading(true);
 
     const payload: Record<string, unknown> = { agi_curve: curve };
@@ -137,7 +139,7 @@ export default function EstimateForm({ onSubmitted, previous }: Props) {
 
       <button
         type="submit"
-        disabled={loading}
+        disabled={loading || curveError(curve) !== null}
         className="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold py-2 rounded-lg transition-colors"
       >
         {loading ? "Submitting…" : "Submit"}

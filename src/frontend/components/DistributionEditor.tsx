@@ -1,7 +1,9 @@
 import { useRef, useState } from "react";
 import {
   clamp,
+  curveError,
   increments,
+  monotonicConflicts,
   insertYear,
   probAt,
   removeAt as removePoint,
@@ -22,6 +24,59 @@ interface Props {
   /** Previous estimate to render as a faint reference line while editing. */
   reference?: DistPoint[];
 }
+
+/**
+ * Number input that keeps its own text while focused, so typing (e.g. clearing
+ * the field, or passing through "2" on the way to "2045") isn't overwritten by
+ * the parsed value. `live` commits every parseable keystroke; otherwise the
+ * value is committed on blur / Enter.
+ */
+function DraftNumberInput({
+  value,
+  onCommit,
+  live = false,
+  className,
+  onFocus,
+}: {
+  value: number;
+  onCommit: (n: number) => void;
+  live?: boolean;
+  className?: string;
+  onFocus?: () => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = (raw: string) => {
+    const n = parseFloat(raw);
+    if (!isNaN(n)) onCommit(n);
+  };
+  return (
+    <input
+      type="number"
+      value={draft ?? value}
+      onFocus={(e) => {
+        setDraft(e.target.value);
+        onFocus?.();
+      }}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        if (live) commit(e.target.value);
+      }}
+      onBlur={() => {
+        if (!live && draft !== null) commit(draft);
+        setDraft(null);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault(); // don't submit the surrounding form
+          e.currentTarget.blur();
+        }
+      }}
+      className={className}
+    />
+  );
+}
+
+const fmtPct = (p: number) => Math.round(p * 1000) / 10;
 
 // ---- geometry (fixed viewBox, scales responsively) ----
 const VB_W = 600;
@@ -105,6 +160,8 @@ export default function DistributionEditor({
 
   // ---- derived: incremental probabilities (the implied "PDF") ----
   const incs = increments(points);
+  const conflicts = monotonicConflicts(points);
+  const error = curveError(points);
   const maxInc = Math.max(0.0001, ...incs.map((s) => s.p));
 
   // Reference (previous) curve, sampled at the current columns' years so it
@@ -173,9 +230,18 @@ export default function DistributionEditor({
         {points.map((pt, i) => {
           const [hx, hy] = linePts[i];
           const active = i === selected;
+          const bad = conflicts[i];
           return (
             <g key={i}>
-              <circle cx={hx} cy={hy} r={active ? 9 : 7} fill={active ? "#fff" : "#3b82f6"} stroke="#0b0f17" strokeWidth={2} pointerEvents="none" />
+              <circle
+                cx={hx}
+                cy={hy}
+                r={active ? 9 : 7}
+                fill={active ? "#fff" : bad ? "#ef4444" : "#3b82f6"}
+                stroke={active && bad ? "#ef4444" : "#0b0f17"}
+                strokeWidth={active && bad ? 3 : 2}
+                pointerEvents="none"
+              />
               <text
                 x={hx}
                 y={PLOT.y + PLOT.h + 18}
@@ -211,17 +277,18 @@ export default function DistributionEditor({
         {selected >= 0 ? (
           <>
             <span className="text-sm text-gray-400">Year:</span>
-            <button onClick={() => setYear(selected, points[selected].year - 5)} className="px-2.5 py-1.5 rounded-lg bg-gray-800 border border-gray-700 text-gray-200 text-sm">−5</button>
-            <button onClick={() => setYear(selected, points[selected].year - 1)} className="px-2.5 py-1.5 rounded-lg bg-gray-800 border border-gray-700 text-gray-200 text-sm">−1</button>
-            <input
-              type="number"
+            <button type="button" onClick={() => setYear(selected, points[selected].year - 5)} className="px-2.5 py-1.5 rounded-lg bg-gray-800 border border-gray-700 text-gray-200 text-sm">−5</button>
+            <button type="button" onClick={() => setYear(selected, points[selected].year - 1)} className="px-2.5 py-1.5 rounded-lg bg-gray-800 border border-gray-700 text-gray-200 text-sm">−1</button>
+            <DraftNumberInput
+              key={selected}
               value={points[selected].year}
-              onChange={(e) => setYear(selected, parseInt(e.target.value || "0", 10))}
+              onCommit={(n) => setYear(selected, n)}
               className="w-20 text-center bg-gray-800 border border-gray-700 rounded-lg px-2 py-1.5 text-gray-100 text-sm tabular-nums focus:outline-none focus:border-blue-500"
             />
-            <button onClick={() => setYear(selected, points[selected].year + 1)} className="px-2.5 py-1.5 rounded-lg bg-gray-800 border border-gray-700 text-gray-200 text-sm">+1</button>
-            <button onClick={() => setYear(selected, points[selected].year + 5)} className="px-2.5 py-1.5 rounded-lg bg-gray-800 border border-gray-700 text-gray-200 text-sm">+5</button>
+            <button type="button" onClick={() => setYear(selected, points[selected].year + 1)} className="px-2.5 py-1.5 rounded-lg bg-gray-800 border border-gray-700 text-gray-200 text-sm">+1</button>
+            <button type="button" onClick={() => setYear(selected, points[selected].year + 5)} className="px-2.5 py-1.5 rounded-lg bg-gray-800 border border-gray-700 text-gray-200 text-sm">+5</button>
             <button
+              type="button"
               onClick={() => removeAt(selected)}
               disabled={N <= 2}
               className="px-2.5 py-1.5 rounded-lg bg-red-900/40 border border-red-800 text-red-300 text-sm disabled:opacity-40"
@@ -232,7 +299,7 @@ export default function DistributionEditor({
         ) : (
           <span className="text-sm text-gray-500">Tap a point or year to edit it.</span>
         )}
-        <button onClick={addYear} className="ml-auto px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium">+ Add year</button>
+        <button type="button" onClick={addYear} className="ml-auto px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium">+ Add year</button>
       </div>
 
       {/* ---- numeric table (precise / alt input) ---- */}
@@ -248,21 +315,27 @@ export default function DistributionEditor({
           {points.map((pt, i) => (
             <tr key={i} className={`border-t border-gray-800 ${i === selected ? "bg-blue-500/5" : ""}`}>
               <td className="py-1.5">
-                <button onClick={() => setSelected(i)} className={`${i === selected ? "text-blue-300" : "text-gray-300"}`}>
+                <button type="button" onClick={() => setSelected(i)} className={`${i === selected ? "text-blue-300" : "text-gray-300"}`}>
                   by {pt.year}
                 </button>
               </td>
               <td className="text-right py-1.5">
-                <input
-                  type="number"
-                  value={Math.round(pt.p * 100)}
+                <DraftNumberInput
+                  live
+                  value={fmtPct(pt.p)}
                   onFocus={() => setSelected(i)}
-                  onChange={(e) => setProb(i, (parseFloat(e.target.value) || 0) / 100)}
-                  className="w-16 text-right bg-gray-800 border border-gray-700 rounded-md px-2 py-1 text-gray-100 focus:outline-none focus:border-blue-500"
+                  onCommit={(n) => setProb(i, n / 100)}
+                  className={`w-16 text-right bg-gray-800 border rounded-md px-2 py-1 text-gray-100 focus:outline-none ${
+                    conflicts[i] ? "border-red-500 focus:border-red-400" : "border-gray-700 focus:border-blue-500"
+                  }`}
                 />
                 <span className="text-gray-500 ml-1">%</span>
               </td>
-              <td className="text-right py-1.5 text-gray-400">+{Math.round(incs[i].p * 100)}%</td>
+              <td className={`text-right py-1.5 ${conflicts[i] && i > 0 && pt.p < points[i - 1].p ? "text-red-400" : "text-gray-400"}`}>
+                {i > 0 && pt.p < points[i - 1].p
+                  ? `${Math.round((pt.p - points[i - 1].p) * 100)}%`
+                  : `+${Math.round(incs[i].p * 100)}%`}
+              </td>
             </tr>
           ))}
           <tr className="border-t border-gray-800">
@@ -272,6 +345,7 @@ export default function DistributionEditor({
           </tr>
         </tbody>
       </table>
+      {error && <p className="mt-2 text-sm text-red-400">{error}</p>}
     </div>
   );
 }

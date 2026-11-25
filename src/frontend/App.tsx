@@ -109,9 +109,12 @@ export default function App() {
         {showForm && me && (
           <EstimateForm
             onSubmitted={handleSubmitted}
-            previous={
-              [...estimates].reverse().find((e) => e.user_id === me.id) ?? null
-            }
+            previous={estimates
+              .filter((e) => e.user_id === me.id)
+              .reduce<Estimate | null>(
+                (best, e) => (!best || e.created_at > best.created_at ? e : best),
+                null
+              )}
           />
         )}
 

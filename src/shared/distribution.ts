@@ -17,21 +17,39 @@ export interface Increment {
 
 export const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
-/** Sort points by year and force the cumulative curve to be non-decreasing. */
-export function normalize(points: DistPoint[]): DistPoint[] {
-  const sorted = [...points].sort((a, b) => a.year - b.year);
-  for (let i = 1; i < sorted.length; i++) {
-    if (sorted[i].p < sorted[i - 1].p) sorted[i] = { ...sorted[i], p: sorted[i - 1].p };
-  }
-  return sorted;
+/** Sort points by year. Probabilities are left untouched. */
+export function sortByYear(points: DistPoint[]): DistPoint[] {
+  return [...points].sort((a, b) => a.year - b.year);
 }
 
-/** Set point `i`'s probability, pushing neighbours so the curve stays monotonic. */
+/**
+ * For each point (assumed sorted by year), whether it conflicts with a neighbour,
+ * i.e. the cumulative curve decreases into or out of it.
+ */
+export function monotonicConflicts(points: DistPoint[]): boolean[] {
+  return points.map(
+    (pt, i) =>
+      (i > 0 && pt.p < points[i - 1].p) || (i < points.length - 1 && pt.p > points[i + 1].p),
+  );
+}
+
+/** Human-readable reason the curve is invalid, or null if it is fine. */
+export function curveError(points: DistPoint[]): string | null {
+  for (let i = 1; i < points.length; i++) {
+    if (points[i].year === points[i - 1].year) return `Year ${points[i].year} appears twice`;
+    if (points[i].p < points[i - 1].p) {
+      return (
+        `P(AGI by ${points[i].year}) can't be lower than P(AGI by ${points[i - 1].year}) — ` +
+        `cumulative probability must not decrease`
+      );
+    }
+  }
+  return null;
+}
+
+/** Set point `i`'s probability. Other points are not adjusted; use `curveError` to validate. */
 export function setProbAt(points: DistPoint[], i: number, p: number): DistPoint[] {
-  const next = points.map((pt, j) => (j === i ? { ...pt, p: clamp(p, 0, 1) } : pt));
-  for (let j = i + 1; j < next.length; j++) if (next[j].p < next[i].p) next[j] = { ...next[j], p: next[i].p };
-  for (let j = i - 1; j >= 0; j--) if (next[j].p > next[i].p) next[j] = { ...next[j], p: next[i].p };
-  return next;
+  return points.map((pt, j) => (j === i ? { ...pt, p: clamp(p, 0, 1) } : pt));
 }
 
 /**
@@ -47,7 +65,7 @@ export function setYearAt(
 ): { points: DistPoint[]; index: number } {
   let y = clamp(Math.round(year), minYear, maxYear);
   while (points.some((pt, j) => j !== i && pt.year === y)) y += 1;
-  const next = normalize(points.map((pt, j) => (j === i ? { ...pt, year: y } : pt)));
+  const next = sortByYear(points.map((pt, j) => (j === i ? { ...pt, year: y } : pt)));
   return { points: next, index: next.findIndex((pt) => pt.year === y) };
 }
 
@@ -81,7 +99,7 @@ export function insertYear(
       : points[points.length - 1].year + 10;
   year = clamp(year, minYear, maxYear);
   while (points.some((pt) => pt.year === year)) year += 1;
-  const next = normalize([...points, { year, p: probAt(points, year) }]);
+  const next = sortByYear([...points, { year, p: probAt(points, year) }]);
   return { points: next, index: next.findIndex((pt) => pt.year === year) };
 }
 
