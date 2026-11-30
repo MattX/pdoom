@@ -7,7 +7,8 @@ export interface Env {
   GOOGLE_CLIENT_ID: string;
   GOOGLE_CLIENT_SECRET: string;
   JWT_SECRET: string;
-  APP_URL: string;
+  /** Comma-separated origins the app is served from. The first is canonical (used for links, fallback). */
+  APP_URLS: string;
   METACULUS_API_KEY: string;
   DISCORD_WEBHOOK_URL?: string;
 }
