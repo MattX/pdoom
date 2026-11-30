@@ -9,11 +9,31 @@ function escapeHtml(s: string) {
 
 export const authRouter = new Hono<{ Bindings: Env }>();
 
+/**
+ * The app is served from several hostnames (workers.dev + custom domain).
+ * The OAuth redirect must come back to the same host the user started on,
+ * otherwise the oauth_state / session cookies end up on the wrong domain.
+ * Only origins listed in APP_URLS are honoured; anything else falls back
+ * to the first (canonical) entry.
+ */
+export function appUrls(env: Env): string[] {
+  return env.APP_URLS.split(",")
+    .map((u) => u.trim().replace(/\/+$/, ""))
+    .filter(Boolean);
+}
+
+function appOrigin(c: { req: { url: string }; env: Env }): string {
+  const allowed = appUrls(c.env);
+  const origin = new URL(c.req.url).origin;
+  return allowed.includes(origin) ? origin : allowed[0];
+}
+
 authRouter.get("/google", (c) => {
   const state = crypto.randomUUID();
+  const origin = appOrigin(c);
   const params = new URLSearchParams({
     client_id: c.env.GOOGLE_CLIENT_ID,
-    redirect_uri: `${c.env.APP_URL}/auth/google/callback`,
+    redirect_uri: `${origin}/auth/google/callback`,
     response_type: "code",
     scope: "openid email profile",
     state,
@@ -22,7 +42,7 @@ authRouter.get("/google", (c) => {
 
   setCookie(c, "oauth_state", state, {
     httpOnly: true,
-    secure: c.env.APP_URL.startsWith("https"),
+    secure: origin.startsWith("https"),
     sameSite: "Lax",
     maxAge: 600,
     path: "/",
@@ -43,7 +63,8 @@ authRouter.get("/google/callback", async (c) => {
 
   deleteCookie(c, "oauth_state", { path: "/" });
 
-  const redirectUri = `${c.env.APP_URL}/auth/google/callback`;
+  const origin = appOrigin(c);
+  const redirectUri = `${origin}/auth/google/callback`;
   const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -106,7 +127,7 @@ client_secret set: ${c.env.GOOGLE_CLIENT_SECRET ? "yes (" + c.env.GOOGLE_CLIENT_
 
   setCookie(c, "session", token, {
     httpOnly: true,
-    secure: c.env.APP_URL.startsWith("https"),
+    secure: origin.startsWith("https"),
     sameSite: "Lax",
     maxAge: 7 * 24 * 3600,
     path: "/",

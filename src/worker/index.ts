@@ -3,7 +3,7 @@ import { cors } from "hono/cors";
 import { getCookie } from "hono/cookie";
 import type { Env, EstimateRowWithUser, EstimateWithUser } from "./types";
 import { curveError, sortByYear, probAt, MIN_YEAR, MAX_YEAR, type DistPoint } from "../shared/distribution";
-import { authRouter } from "./auth";
+import { authRouter, appUrls } from "./auth";
 import { verifyJWT } from "./jwt";
 
 const CURVE_REF_YEARS = [2030, 2040, 2050] as const;
@@ -223,7 +223,7 @@ app.post("/api/estimates", async (c) => {
 
     // Fire-and-forget; don't let Discord failures affect the response
     c.executionCtx.waitUntil(
-      notifyDiscord(c.env.DISCORD_WEBHOOK_URL, newEstimate, prevEstimate, c.env.APP_URL).catch(
+      notifyDiscord(c.env.DISCORD_WEBHOOK_URL, newEstimate, prevEstimate, appUrls(c.env)[0]).catch(
         () => {}
       )
     );
